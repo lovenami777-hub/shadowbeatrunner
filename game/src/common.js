@@ -11,11 +11,12 @@ export const C = {
   ink: 0x07080a, obs0: 0x0c0d10, obs1: 0x15171c, obs2: 0x20232a, obs3: 0x2e323b, obs4: 0x434956, obs5: 0x5e6574,
   smoke0: 0x24272d, smoke1: 0x353940, smoke2: 0x4a4f57, smoke3: 0x636871, smoke4: 0x7d838c, fog: 0x9aa0a8,
   cyan: 0x00ffff, cyan1: 0x6ff6ff, cyan2: 0x00b8c8, cyan3: 0x006a78, cyanDeep: 0x063a44,
-  pink: 0xff4fd8, pink1: 0xff9ae8, purple: 0x9b5cff, purple1: 0xc79bff, purpleDeep: 0x2a1450,
+  // the second accent: an icy pale cyan and a teal (no violet or pink: the world stays cold)
+  pink: 0xb8fff4, pink1: 0xe2fffb, purple: 0x2fb5a8, purple1: 0x8fe8dc, purpleDeep: 0x062a30,
   red: 0xff2a3a, red1: 0xff7a80, redDeep: 0x4a0a10, gold: 0xffd36a, gold1: 0xfff0b8, white: 0xf4f8ff,
   steel0: 0x2a2f38, steel1: 0x4d5562, steel2: 0x7b8594, steel3: 0xb4bdc9, steel4: 0xe2e8f0,
 };
-export const LIN = { cyan: hexToLinear(0x30f0ff), pink: hexToLinear(0xff5ad8), purple: hexToLinear(0xa070ff), red: hexToLinear(0xff3040), white: hexToLinear(0xdfe8ff), gold: hexToLinear(0xffd070) };
+export const LIN = { cyan: hexToLinear(0x30f0ff), pink: hexToLinear(0xb0fff0), purple: hexToLinear(0x30b0a0), red: hexToLinear(0xff3040), white: hexToLinear(0xdfe8ff), gold: hexToLinear(0xffd070) };
 
 // ---- what the whole run carries from screen to screen -------------------------------------------------------------
 export const G = {
@@ -107,9 +108,9 @@ export const pulse = (phase) => Math.pow(1 - clamp(phase, 0, 1), 3);
 /** @param {any} ui @param {number} tick @param {number} [strength] */
 export function filmFrame(ui, tick, strength = 1) {
   // vignette: stacked frames that darken toward the edges, in whole px
-  for (let i = 0; i < 18; i++) {
-    const a = 0.055 * strength * (1 - i / 18);
-    const ix = Math.round(i * 2.2), iy = Math.round(i * 1.4);
+  for (let i = 0; i < 28; i++) {
+    const a = 0.085 * strength * (1 - i / 28);
+    const ix = Math.round(i * 2.4), iy = Math.round(i * 1.5);
     ui.rect(ix, iy, W - ix * 2, 2, 0x000000, a);
     ui.rect(ix, H - iy - 2, W - ix * 2, 2, 0x000000, a);
     ui.rect(ix, iy + 2, 3, H - iy * 2 - 4, 0x000000, a);

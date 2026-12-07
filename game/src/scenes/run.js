@@ -293,7 +293,7 @@ export function runScene(app) {
       r.fx.style({ blend: 'add', lit: false, z: 0 });
       for (let k = 1; k <= 5; k++) {
         const tx = cam + ORB_X - k * 5, ty = S.y + Math.sin(S.t * 9 + k) * 1.5;
-        r.fx.circle(tx, ty, Math.max(1, 4 - k * 0.6), mix(C.cyan, C.purple, k / 6 + colorLevel() * 0.3), 0.22 - k * 0.035);
+        r.fx.circle(tx, ty, Math.max(1, 4 - k * 0.6), mix(C.cyan, C.cyan3, k / 6), 0.22 - k * 0.035);
       }
       // the beat's wave from the core
       for (const w of S.waves) r.fx.ring(toView(w.x) + 0.5, w.y + 0.5, 8 + w.age * 90, 1, w.color, (1 - w.age / 0.7) * 0.7, 1);
@@ -346,7 +346,7 @@ export function runScene(app) {
       filmFrame(ui, tick, 1 - colorLevel() * 0.5);
       if (S.state === 'clear') {
         const a = clamp(S.endT * 1.5, 0, 1);
-        veil(ui, a * 0.35, C.purpleDeep);
+        veil(ui, a * 0.35, C.cyanDeep);
         text(ui, 'RESONANCE CLEAR', W / 2, 110, C.white, { font: F.big, align: 'center', shadow: C.cyan3 });
         text(ui, `GAUGE ${Math.floor(G.run.gauge)}%   PERFECT ${G.run.perfect}   MAX COMBO ${G.run.maxCombo}`, W / 2, 138, C.cyan1, { font: F.ui, align: 'center' });
       }
@@ -380,7 +380,7 @@ function rune(ui, x, y, c, a) {
 /** @param {any} r @param {Ob} o @param {number} x view-world x of its centre @param {number} lv @param {number} beat @param {number} t */
 function drawObstacle(r, o, x, lv, beat, t) {
   const b = r.batch, gy = GROUND_Y, x0 = Math.round(x - o.w / 2);
-  const vein = mix(C.cyan2, C.pink, lv);
+  const vein = mix(C.cyan3, C.cyan, lv);
   if (o.kind.startsWith('spike')) {
     b.style({ z: 0.4, occ: 120, emis: 0, shade: 'flat', outline: null });
     const n = Math.round(o.w / 6.5);

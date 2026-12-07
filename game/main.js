@@ -7,13 +7,17 @@
 //   result   full resonance: the grade, the four contributions, the chest
 // URL: ?scene=run (or title, mini1 …) starts there · ?demo=1 lets the autopilot play · ?mute=1
 import { createApp } from './engine/pixelcore.js';
-import { W, H, INPUT } from './src/common.js';
+import { W, H, INPUT, filmFrame } from './src/common.js';
 import { introScene, titleScene, resultScene } from './src/scenes/screens.js';
 import { runScene } from './src/scenes/run.js';
 import { mini1, mini2, mini3 } from './src/scenes/minis.js';
 import { worldEnv } from './src/world.js';
 
 const scenes = { intro: introScene, title: titleScene, run: runScene, mini1, mini2, mini3, result: resultScene };
+// ?clean=1: the backgrounds alone, for judging the mood (no HUD, menus or text; the film grain and vignette stay)
+if (new URLSearchParams(location.search).get('clean')) {
+  for (const [k, make] of Object.entries(scenes)) /** @type {any} */ (scenes)[k] = (/** @type {any} */ a) => { const sc = make(a); sc.drawUi = (/** @type {any} */ ui) => filmFrame(ui, a.tick, 1); return sc; };
+}
 const want = new URLSearchParams(location.search).get('scene') || 'intro';
 const canvas = /** @type {HTMLCanvasElement} */ (document.getElementById('view'));
 const app = await createApp({

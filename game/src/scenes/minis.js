@@ -84,7 +84,7 @@ function miniScene(app, cfg) {
         text(ui, String(n), W / 2, 136, n === 1 ? C.pink1 : C.cyan1, { font: F.big, align: 'center' });
       }
       if (S.done) {
-        veil(ui, clamp(S.outT * 1.5, 0, 0.5), C.purpleDeep);
+        veil(ui, clamp(S.outT * 1.5, 0, 0.5), C.cyanDeep);
         text(ui, `${G.mini[cfg.index]}%`, W / 2, 96, C.white, { font: F.big, align: 'center', shadow: C.cyan3 });
         text(ui, G.mini[cfg.index] >= 85 ? 'PERFECT TUNING' : G.mini[cfg.index] >= 60 ? 'IN TUNE' : 'FAINT ECHO', W / 2, 124, C.cyan1, { font: F.ui, align: 'center' });
       }

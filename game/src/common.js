@@ -22,7 +22,7 @@ export const LIN = { cyan: hexToLinear(0x30f0ff), pink: hexToLinear(0xb0fff0), p
 export const G = {
   run: { gauge: 0, perfect: 0, great: 0, good: 0, miss: 0, hits: 0, shields: 3, cleared: false, distance: 0, maxCombo: 0 },
   mini: [0, 0, 0],          // 0..100 per minigame
-  settings: { grain: true, shake: true, volume: 1 },
+  settings: { grain: true, shake: true, volume: 1, offset: 0 },   // offset: ms added to every beat judgement (audio latency)
   /** a fresh run */
   reset() {
     Object.assign(G.run, { gauge: 0, perfect: 0, great: 0, good: 0, miss: 0, hits: 0, shields: 3, cleared: false, distance: 0, maxCombo: 0 });
@@ -51,8 +51,8 @@ export const INPUT = {
 
 // ---- music: one sequencer per screen, all on the sim clock (the visuals read the same clock) ----------------------
 export const BPM = 128, BEAT = 60 / BPM;
-/** @param {'intro' | 'title' | 'run' | 'mini' | 'result'} kind @param {number} [start] */
-export function makeMusic(kind, start = 0) {
+/** @param {'intro' | 'title' | 'run' | 'mini' | 'result'} kind @param {number} [start] @param {any[]} [extra] tracks to add (the run's note claps); with them the snare steps aside */
+export function makeMusic(kind, start = 0, extra = []) {
   if (kind === 'intro') return createSequencer({ bpm: 60, stepsPerBeat: 4, start, tracks: [
     { voice: 'kick', steps: 'x..x............', gain: 0.9 },
     { voice: 'pad', steps: ['A1', null, null, null, null, null, null, null, null, null, null, null, null, null, null, null], len: 16, gain: 0.35 },
@@ -70,9 +70,10 @@ export function makeMusic(kind, start = 0) {
   ] });
   // run and minigames: 128 BPM, a heartbeat kick on every beat
   return createSequencer({ bpm: BPM, stepsPerBeat: 4, start, tracks: [
+    ...extra,
     { voice: 'kick', steps: 'X...x...X...x...', gain: 0.85 },
-    { voice: 'hat', steps: '..x...x...x...x.', gain: 0.35 },
-    { voice: 'snare', steps: '....x.......x...', gain: 0.45 },
+    { voice: 'hat', steps: '..x...x...x...x.', gain: 0.25 },
+    ...(extra.length ? [] : [{ voice: 'snare', steps: '....x.......x...', gain: 0.45 }]),
     { voice: 'bass', steps: ['A1', null, null, 'A1', null, null, 'A1', null, 'F1', null, null, 'F1', null, null, 'G1', null,
       'A1', null, null, 'A1', null, null, 'C2', null, 'E1', null, null, 'E1', null, null, 'G1', null], len: 2, gain: 0.55 },
     { voice: 'pluck', steps: 'x..x..x.x..x..x.x..x..x.x.x.x.x.', notes: ['A4', 'C5', 'E5', 'A5', 'G4', 'B4', 'E5', 'G5', 'F4', 'A4', 'C5', 'F5', 'E4', 'G#4', 'B4', 'E5'], gain: 0.22 },

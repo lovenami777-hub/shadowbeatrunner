@@ -90,7 +90,7 @@ export function titleScene(app) {
   const OY = GROUND_Y - 23 - 30;      // the sphere floats above the altar
   const S = { t: 0, sel: 0, panel: '', pset: 0, music: makeMusic('title'), envSet: false, going: false };
   const BW = 70, BH = 40, GAP = 14, BX = Math.round(W / 2 - (BW * 3 + GAP * 2) / 2), BY = 206;
-  const SETTINGS = ['grain', 'shake', 'volume', 'back'];
+  const SETTINGS = ['grain', 'shake', 'volume', 'offset', 'back'];
   const go = (/** @type {string} */ id) => {
     app.audio.play('ui_select');
     if (id === 'start') { S.going = true; G.reset(); app.switchTo('run'); }
@@ -111,9 +111,9 @@ export function titleScene(app) {
       if (S.going) return;
       const i = app.input, p = i.pointer;
       if (S.panel === 'settings') {
-        if (i.pressed('up')) S.pset = (S.pset + 3) % 4;
-        if (i.pressed('down')) S.pset = (S.pset + 1) % 4;
-        if (p && p.x >= 0) for (let k = 0; k < 4; k++) if (p.y >= 92 + k * 22 && p.y < 110 + k * 22 && p.x > W / 2 - 90 && p.x < W / 2 + 90) { S.pset = k; if (p.pressed) act(k); }
+        if (i.pressed('up')) S.pset = (S.pset + 4) % 5;
+        if (i.pressed('down')) S.pset = (S.pset + 1) % 5;
+        if (p && p.x >= 0) for (let k = 0; k < 5; k++) if (p.y >= 88 + k * 20 && p.y < 104 + k * 20 && p.x > W / 2 - 90 && p.x < W / 2 + 90) { S.pset = k; if (p.pressed) act(k, k === 3 && p.x < W / 2 ? -1 : 1); }
         if (i.pressed('confirm') || i.pressed('left') || i.pressed('right')) act(S.pset, i.pressed('left') ? -1 : 1);
         if (i.pressed('cancel')) S.panel = '';
         return;
@@ -172,9 +172,10 @@ export function titleScene(app) {
     if (k === 0) s.grain = !s.grain;
     else if (k === 1) s.shake = !s.shake;
     else if (k === 2) { s.volume = Math.round(clamp(s.volume + 0.25 * dir, 0, 1) * 4) / 4; if (s.volume === 0 && dir > 0) s.volume = 0.25; app.audio.setVolume?.('master', s.volume); }
+    else if (k === 3) s.offset = clamp((s.offset || 0) + 10 * dir, -150, 150);
     else S.panel = '';
     saveSettings();
-    app.audio.play(k === 3 ? 'ui_back' : 'ui_move');
+    app.audio.play(k === 4 ? 'ui_back' : 'ui_move');
   }
   return scene;
 }
@@ -216,12 +217,13 @@ function alliesPanel(ui, t) {
 
 /** @param {any} ui @param {number} sel @param {number} tick */
 function settingsPanel(ui, sel, tick) {
-  ui.rect(W / 2 - 100, 64, 200, 130, C.obs0, 0.94);
-  ui.rect(W / 2 - 100, 64, 200, 1, C.cyan2, 1);
-  text(ui, 'SETTINGS', W / 2, 72, C.white, { font: F.ui, align: 'center' });
-  const s = G.settings;
-  const rows = [`FILM GRAIN   ${s.grain ? 'ON' : 'OFF'}`, `SCREEN SHAKE   ${s.shake ? 'ON' : 'OFF'}`, `VOLUME   ${Math.round(s.volume * 100)}%`, 'BACK'];
-  rows.forEach((label, k) => drawButton(ui, W / 2 - 90, 92 + k * 22, 180, 18, label, sel === k, tick));
+  ui.rect(W / 2 - 100, 62, 200, 146, C.obs0, 0.94);
+  ui.rect(W / 2 - 100, 62, 200, 1, C.cyan2, 1);
+  text(ui, 'SETTINGS', W / 2, 70, C.white, { font: F.ui, align: 'center' });
+  const s = G.settings, off = s.offset || 0;
+  const rows = [`FILM GRAIN   ${s.grain ? 'ON' : 'OFF'}`, `SCREEN SHAKE   ${s.shake ? 'ON' : 'OFF'}`, `VOLUME   ${Math.round(s.volume * 100)}%`, `< BEAT OFFSET ${off > 0 ? '+' : ''}${off}MS >`, 'BACK'];
+  rows.forEach((label, k) => drawButton(ui, W / 2 - 90, 88 + k * 20, 180, 16, label, sel === k, tick));
+  text(ui, 'OFTEN LATE: RAISE  /  OFTEN EARLY: LOWER', W / 2, 190, C.smoke4, { font: F.tiny, align: 'center' });
 }
 
 // ---- 5. result: full resonance and the reward ------------------------------------------------------------------

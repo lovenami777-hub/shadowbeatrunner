@@ -16,7 +16,7 @@ const LANE_TOP = -8, JUDGE_Y = 64;     // beat runes fall from LANE_TOP to the j
 const FALL = 1.3;                      // seconds a rune takes to fall
 const BARS = 32, COUNT_IN = 2;         // 32 bars at 128 BPM: one minute
 const END_T = BARS * 4 * BEAT;
-const WIN = { perfect: 0.05, great: 0.095, good: 0.14 };
+const WIN = { perfect: 0.06, great: 0.11, good: 0.16 };
 const GAIN = { perfect: 2.2, great: 1.5, good: 0.8, miss: -1.5, clear: 0.25, hit: -6 };
 const UNLOCK = { inv5: 30, inv10: 60 };
 const ITEM_RECT = { inv5: [W - 62, 8], inv10: [W - 34, 8] };
@@ -69,6 +69,14 @@ function buildLevel(seed) {
   return { obs, notes, dAt, speed, portalAt };
 }
 
+/** the run's music: the base loop plus a clap exactly on every beat rune, so the ear knows when to tap
+ * @param {{ beat: number }[]} notes */
+function runMusic(notes) {
+  const steps = Array(BARS * 16).fill('.');
+  for (const n of notes) steps[Math.round(n.beat * 4)] = 'x';
+  return makeMusic('run', 0, [{ voice: 'clap', steps: steps.join(''), gain: 0.75 }, { voice: 'snare', steps: steps.join(''), gain: 0.35 }]);
+}
+
 /** @param {any} app */
 export function runScene(app) {
   const demo = !!app.param('demo', false);
@@ -78,7 +86,7 @@ export function runScene(app) {
     t: 0, y: FLOAT_Y, vy: 0, air: false, jumps: 0, dive: false, squash: 0, roll: 0,
     shake: 0, iframe: 0, hitFlash: 0, inv: 0, invMax: 0, items: { inv5: 'locked', inv10: 'locked' },
     combo: 0, pops: /** @type {any[]} */ ([]), shards: /** @type {any[]} */ ([]), waves: /** @type {any[]} */ ([]),
-    state: 'run', lastHit: '', endT: 0, flashColor: 0, colorKick: 0, envLevel: -1, menu: 0, portalFlash: 0, music: makeMusic('run'),
+    state: 'run', lastHit: '', endT: 0, flashColor: 0, colorKick: 0, envLevel: -1, menu: 0, portalFlash: 0, music: /** @type {any} */ (null), early: 0,
   };
   /** @type {{ jump: boolean, diveHeld: boolean, beat: boolean, inv5: boolean, inv10: boolean }} */
   const IN = { jump: false, diveHeld: false, beat: false, inv5: false, inv10: false };
@@ -89,7 +97,7 @@ export function runScene(app) {
     for (const n of L.notes) { n.judged = ''; n.age = 0; }
     Object.assign(S, { t: 0, y: FLOAT_Y, vy: 0, air: false, jumps: 0, dive: false, squash: 0, roll: 0, shake: 0, iframe: 0, hitFlash: 0,
       inv: 0, invMax: 0, items: { inv5: 'locked', inv10: 'locked' }, combo: 0, pops: [], shards: [], waves: [], state: 'run', endT: 0, colorKick: 0, portalFlash: 0 });
-    S.music = makeMusic('run');
+    S.music = runMusic(L.notes);
   }
 
   const gauge = (/** @type {number} */ d) => { G.run.gauge = clamp(G.run.gauge + d, 0, 100); };
@@ -159,7 +167,7 @@ export function runScene(app) {
     let tapped = !IN.beat;
     for (const n of L.notes) {
       if (n.judged) { n.age += dt; continue; }
-      const e = S.t - n.t;
+      const e = S.t - n.t - (G.settings.offset || 0) / 1000;
       if (e > WIN.good) { n.judged = 'miss'; G.run.miss++; S.combo = 0; gauge(GAIN.miss); pop('MISS', C.red1, ORB_X, JUDGE_Y + 12); continue; }
       if (!tapped && Math.abs(e) <= WIN.good) {
         tapped = true;
@@ -169,6 +177,7 @@ export function runScene(app) {
         S.colorKick = q === 'perfect' ? 1 : q === 'great' ? 0.6 : 0.3;
         S.waves.push({ x: ox, y: S.y, age: 0, color: n.hue > 0.6 ? C.pink : n.hue > 0.3 ? C.purple : C.cyan });
         pop(q === 'perfect' ? 'PERFECT' : q === 'great' ? 'GREAT' : 'GOOD', q === 'perfect' ? C.cyan1 : q === 'great' ? C.purple1 : C.smoke4, ORB_X, JUDGE_Y + 12);
+        S.early = q === 'perfect' ? 0 : e < 0 ? -1 : 1; S.earlyT = 0.6;
         app.audio.play('pickup', { gain: 0.25, pitch: q === 'perfect' ? 1.5 : 1.2 });
       }
       if (n.t > S.t + FALL + 0.2) break;
@@ -214,7 +223,7 @@ export function runScene(app) {
     if (S.t >= END_T - 1 * BEAT && S.state === 'run') { S.state = 'clear'; S.endT = 0; G.run.cleared = true; app.audio.play('chime', { gain: 0.8 }); }
 
     S.shake = Math.max(0, S.shake - dt); S.iframe = Math.max(0, S.iframe - dt); S.hitFlash = Math.max(0, S.hitFlash - dt * 4);
-    S.colorKick = Math.max(0, S.colorKick - dt * 1.8); S.portalFlash = Math.max(0, S.portalFlash - dt * 2.5);
+    S.colorKick = Math.max(0, S.colorKick - dt * 1.8); S.earlyT = Math.max(0, (S.earlyT || 0) - dt); S.portalFlash = Math.max(0, S.portalFlash - dt * 2.5);
     tickFx(dt);
   }
 
@@ -305,25 +314,50 @@ export function runScene(app) {
     },
     drawUi(/** @type {any} */ ui) {
       const tick = app.tick, beat = pulse(S.music.beat(S.t));
-      // the beat lane: a thread from the top to the judging ring, runes fall along it and catch colour as they fall
-      ui.rect(ORB_X, 0, 1, JUDGE_Y - 6, C.smoke2, 0.5);
-      uiRing(ui, ORB_X, JUDGE_Y, 7 + Math.round(beat * 1), mix(C.smoke4, C.cyan, 0.4 + beat * 0.6), 0.95, 0, 1, 1);
-      uiRing(ui, ORB_X, JUDGE_Y, 3, C.cyan3, 0.6, 0, 1, 1);
+      // the beat lane: a thread from the top to the judging ring; beat lines fall with the runes like a ruler
+      const ph = S.music.beat(S.t), beatNo = Math.floor(S.t / BEAT + 1e-6), onNote = L.notes.some((n) => Math.abs(n.t - S.t) < 0.09);
+      ui.rect(ORB_X, 0, 1, JUDGE_Y - 10, C.smoke2, 0.6);
+      for (let b = beatNo + 1; b * BEAT < S.t + FALL; b++) {               // a faint tick for every coming beat
+        const k = 1 - (b * BEAT - S.t) / FALL, y = Math.round(lerp(LANE_TOP, JUDGE_Y, k));
+        ui.rect(ORB_X - 4, y, 9, 1, C.smoke3, 0.35 + k * 0.3);
+      }
+      // the judging ring flashes on every beat, brightest when a rune lands
+      const flash = pulse(ph);
+      uiRing(ui, ORB_X, JUDGE_Y, 9, mix(C.smoke4, onNote ? C.white : C.cyan, flash), 1, 0, 1, onNote && flash > 0.5 ? 2 : 1);
+      if (flash > 0.3) uiRing(ui, ORB_X, JUDGE_Y, 9 + Math.round((1 - flash) * 8), C.cyan, flash * 0.5, 0, 1, 1);
+      uiRing(ui, ORB_X, JUDGE_Y, 3, C.cyan3, 0.7, 0, 1, 1);
+      // the next rune's approach ring closes on the judging ring exactly on its beat
+      const next = L.notes.find((n) => !n.judged);
+      if (next) {
+        const left = next.t - S.t;
+        if (left < BEAT * 1.5 && left > -0.1) uiRing(ui, ORB_X, JUDGE_Y, 9 + Math.max(0, left) / BEAT * 22, C.cyan1, clamp(1 - left / (BEAT * 1.5), 0, 1), 0, 1, 1);
+      }
       for (const n of L.notes) {
         if (n.t > S.t + FALL) break;
-        if (n.judged && n.judged !== 'miss') { if (n.age < 0.25) uiRing(ui, ORB_X, JUDGE_Y, 8 + n.age * 50, n.hue > 0.6 ? C.pink : C.cyan, 1 - n.age / 0.25, 0, 1, 1); continue; }
+        if (n.judged && n.judged !== 'miss') { if (n.age < 0.25) uiRing(ui, ORB_X, JUDGE_Y, 10 + n.age * 50, n.hue > 0.6 ? C.pink : C.cyan, 1 - n.age / 0.25, 0, 1, 2); continue; }
         const k = 1 - (n.t - S.t) / FALL, y = Math.round(lerp(LANE_TOP, JUDGE_Y, k));
         if (n.judged === 'miss') { if (n.age < 0.3) rune(ui, ORB_X, y, C.red, 1 - n.age / 0.3); continue; }
         if (k < 0) continue;
         const col = mix(C.smoke3, n.hue > 0.6 ? C.pink : n.hue > 0.3 ? C.purple : C.cyan, clamp(k * 1.3, 0, 1));   // colour change as it falls
         rune(ui, ORB_X, y, col, 1);
       }
+      // the count: four marks for the bar, the one now lit; hollow where a rune lands
+      for (let k = 0; k < 4; k++) {
+        const x = ORB_X - 15 + k * 10, y = JUDGE_Y + 14, now = beatNo % 4 === k;
+        const has = L.notes.some((n) => Math.floor(n.beat) === Math.floor(beatNo / 4) * 4 + k);
+        ui.rect(x, y, 5, 5, now ? (has ? C.white : C.cyan) : C.obs3, now ? 0.6 + flash * 0.4 : 0.9);
+        if (has && !now) ui.rect(x + 1, y + 1, 3, 3, C.obs0, 1);
+      }
+      // the first runes: show which key to press
+      const firstIdx = next ? L.notes.indexOf(next) : 99;
+      if (firstIdx < 4 && next && next.t - S.t < FALL) text(ui, 'F / TAP', ORB_X + 14, JUDGE_Y - 3, Math.floor(app.tick / 10) & 1 ? C.white : C.cyan1, { font: F.tiny });
+      if (S.earlyT > 0 && S.early) text(ui, S.early < 0 ? 'EARLY' : 'LATE', ORB_X, JUDGE_Y + 30, S.early < 0 ? C.cyan2 : C.gold, { font: F.tiny, align: 'center' });
       // top left: shields and the resonance gauge
       text(ui, 'SHIELD', 10, 9, C.smoke4, { font: F.tiny });
       drawShields(ui, 36, 8, G.run.shields, S.hitFlash);
-      text(ui, 'RESONANCE', 10, 22, C.smoke4, { font: F.tiny });
-      drawGauge(ui, 48, 22, 90, G.run.gauge, beat);
-      if (S.combo >= 4) text(ui, `${S.combo} COMBO`, ORB_X + 14, JUDGE_Y - 4, C.cyan1, { font: F.tiny });
+      text(ui, 'RESONANCE', 10, 21, C.smoke4, { font: F.tiny });
+      drawGauge(ui, 10, 30, 70, G.run.gauge, beat);
+      if (S.combo >= 4) text(ui, `${S.combo} COMBO`, ORB_X + 16, JUDGE_Y + 8, C.cyan1, { font: F.tiny });
       // top right: the invincibility items
       for (const id of /** @type {const} */ (['inv5', 'inv10'])) {
         const st = S.items[id], [x, y] = ITEM_RECT[id];
@@ -372,9 +406,10 @@ export function runScene(app) {
 
 /** a beat rune: a small diamond with a hollow eye @param {any} ui @param {number} x @param {number} y @param {number} c @param {number} a */
 function rune(ui, x, y, c, a) {
-  const rows = [1, 3, 5, 7, 5, 3, 1];
-  rows.forEach((w, k) => ui.rect(x - (w >> 1), y - 3 + k, w, 1, c, a));
-  ui.rect(x, y, 1, 1, C.obs0, a);
+  const rows = [1, 3, 5, 7, 9, 7, 5, 3, 1];
+  rows.forEach((w, k) => ui.rect(x - (w >> 1), y - 4 + k, w, 1, c, a));
+  ui.rect(x - 1, y - 1, 3, 3, C.obs0, a);
+  ui.rect(x, y, 1, 1, c, a);
 }
 
 /** @param {any} r @param {Ob} o @param {number} x view-world x of its centre @param {number} lv @param {number} beat @param {number} t */

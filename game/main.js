@@ -25,5 +25,7 @@ const app = await createApp({
   input: { preset: INPUT }, audio: { manifest: {}, storageKey: 'sbr.audio' },
 });
 app.renderer.setEnvironment(worldEnv(0));
+// weak GPUs (phones, software GL) step the light down to a cheaper tier instead of dropping frames
+if (!new URLSearchParams(location.search).get('q')) app.renderer.setAutoQuality({ floor: 'low' });
 app.start();
 canvas.focus();

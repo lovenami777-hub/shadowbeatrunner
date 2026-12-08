@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="ko">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -12,11 +12,18 @@
     display: block; width: 100vw; height: 100vh; outline: none;
     image-rendering: pixelated; image-rendering: crisp-edges;
   }
+  /* the Korean how-to card shown at the start of the run (the pixel font has no Hangul) */
+  #tip { position: fixed; left: 50%; bottom: 12%; transform: translateX(-50%); padding: 10px 16px; border: 1px solid #0bb;
+    background: rgba(4, 8, 10, .82); color: #cfe; font: 600 15px/1.55 system-ui, sans-serif; text-align: center;
+    pointer-events: none; opacity: 0; transition: opacity .4s; white-space: nowrap; }
+  #tip b.j { color: #0ff; } #tip b.d { color: #fff; }
   #err { position: fixed; left: 8px; bottom: 8px; color: #e66; font: 12px/1.4 monospace; white-space: pre-wrap; }
 </style>
 </head>
 <body>
 <canvas id="view" tabindex="0" aria-label="Shadow Beat Runner"></canvas>
+<div id="tip">위에서 떨어지는 룬이 <b class="j">링에 닿는 순간</b> = 바닥의 빛 기둥이 구체에 닿는 순간<br>
+<b class="j">▲ 시안 룬 → 점프</b> (↑ / Space / 화면 탭) &nbsp;·&nbsp; <b class="d">▼ 흰 룬 → 숙이기</b> (↓ / 화면 아래쪽 누르기)</div>
 <pre id="err"></pre>
 <script>
   // WebGL2 missing or a startup error: say so on the page instead of a black screen.

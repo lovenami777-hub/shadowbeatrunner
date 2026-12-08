@@ -1,7 +1,8 @@
 // @ts-check
-// Stage 1: a side-scrolling run in time with the music. The sphere floats forward ever faster; obstacles meet it ON
-// the beat; beat runes fall from the top into a ring above it and a tap on the beat fills the resonance gauge, which
-// brings the colour back into the grey world. Three shields: a graze shakes the screen and costs a shield and some
+// Stage 1: a side-scrolling run in time with the music. The sphere floats forward ever faster. Every obstacle has its
+// beat rune: the rune falls from the top into the ring and, at the same moment, a gate of light on the ground reaches
+// the sphere — that is the instant to act. The rune shows the key: ▲ cyan = jump (↑ / Space / tap), ▼ white = dive
+// (↓ / hold the lower screen). Acting on the beat fills the resonance gauge, which brings the colour back. Three shields: a graze shakes the screen and costs a shield and some
 // gauge, and the run goes on. Charged gauge lights the 5 s / 10 s invincibility icons (Q / E, or tap them).
 import { STEP } from '../../engine/pixelcore.js';
 import { W, H, GROUND_Y, C, LIN, G, BEAT, makeMusic, clamp, lerp, mix, hash, pulse, filmFrame, veil, text, F, uiRing } from '../common.js';
@@ -20,6 +21,7 @@ const WIN = { perfect: 0.06, great: 0.11, good: 0.16 };
 const GAIN = { perfect: 2.2, great: 1.5, good: 0.8, miss: -1.5, clear: 0.25, hit: -6 };
 const UNLOCK = { inv5: 30, inv10: 60 };
 const ITEM_RECT = { inv5: [W - 62, 8], inv10: [W - 34, 8] };
+const ACT_COL = { jump: C.cyan, dive: C.white };     // the rune's colour says the key: cyan ▲ jump, white ▼ dive
 
 // ---- the level: speed profile, obstacles on beats, beat runes ------------------------------------------------------
 /** @typedef {{ kind: string, X: number, w: number, beat: number, t: number, h: number, done: boolean, broken: number, passed: boolean }} Ob */
@@ -37,11 +39,16 @@ function buildLevel(seed) {
   const dAt = (/** @type {number} */ t) => { const f = clamp(t / STEP, 0, N - 1.001), i = Math.floor(f); return D[i] + (D[i + 1] - D[i]) * (f - i); };
 
   /** @type {Ob[]} */ const obs = [];
-  /** @type {{ t: number, beat: number, hue: number, judged: string, age: number }[]} */ const notes = [];
+  /** @type {{ t: number, beat: number, act: 'jump' | 'dive', judged: string, age: number }[]} */ const notes = [];
+  // how long before its front edge meets the sphere an obstacle wants its action: the obstacle is placed so that
+  // this moment falls exactly on its beat (act on the beat and you clear it)
+  const LEAD = { spike: 0.13, spike2: 0.17, pillarL: 0.13, pillarH: 0.2, hanger: 0.12 };
   const add = (/** @type {string} */ kind, /** @type {number} */ beat) => {
-    const t = beat * BEAT, X = dAt(t) + ORB_X;
+    const t = beat * BEAT;
     const w = { spike: 20, spike2: 38, pillarL: 14, pillarH: 16, hanger: 22, portalA: 20, portalB: 20 }[kind] ?? 16;
     const h = { spike: 17, spike2: 17, pillarL: 26, pillarH: 42, hanger: GROUND_Y - 24, portalA: 72, portalB: 72 }[kind] ?? 20;
+    const lead = LEAD[kind];
+    const X = lead === undefined ? dAt(t) + ORB_X : dAt(t + lead) + ORB_X + ORB_R + w / 2;
     obs.push({ kind, X, w, beat, t, h, done: false, broken: 0, passed: false });
   };
   const PATTERNS = [
@@ -60,12 +67,20 @@ function buildLevel(seed) {
     for (const [k, off] of pat) add(/** @type {string} */ (k), base + /** @type {number} */ (off));
     void hard;
   }
-  // beat runes: the 2 and the 4 of each bar; later bars add the "and" of 4
-  for (let b = 1; b < BARS - 1; b++) {
-    for (const off of [1, 3]) notes.push({ t: (b * 4 + off) * BEAT, beat: b * 4 + off, hue: off === 1 ? 0 : 1, judged: '', age: 0 });
-    if (b >= 18 && hash(b, 51) > 0.45) notes.push({ t: (b * 4 + 3.5) * BEAT, beat: b * 4 + 3.5, hue: 0.5, judged: '', age: 0 });
+  // keep only pairs a player can read and do: after a jump the sphere is in the air for ~1.5 beats, so no hanger
+  // within 2 beats of a jump, and no second jump landing in the awkward instant just before touchdown
+  obs.sort((a, c) => a.t - c.t);
+  const isJump = (/** @type {Ob} */ o) => /^(spike|pillar)/.test(o.kind);
+  /** @type {Ob[]} */ const kept = [];
+  for (const o of obs) {
+    const prev = [...kept].reverse().find((k) => !k.kind.startsWith('portal'));
+    const gap = prev ? o.beat - prev.beat : 99;
+    if (prev && isJump(prev) && o.kind === 'hanger' && gap < 2) continue;
+    if (prev && isJump(prev) && isJump(o) && gap > 1.1 && gap < 1.9) continue;
+    kept.push(o);
   }
-  notes.sort((a, c) => a.t - c.t);
+  obs.length = 0; obs.push(...kept);
+  for (const o of obs) if (LEAD[o.kind] !== undefined) notes.push({ t: o.t, beat: o.beat, act: o.kind === 'hanger' ? 'dive' : 'jump', judged: '', age: 0 });
   return { obs, notes, dAt, speed, portalAt };
 }
 
@@ -88,8 +103,9 @@ export function runScene(app) {
     combo: 0, pops: /** @type {any[]} */ ([]), shards: /** @type {any[]} */ ([]), waves: /** @type {any[]} */ ([]),
     state: 'run', lastHit: '', endT: 0, flashColor: 0, colorKick: 0, envLevel: -1, menu: 0, portalFlash: 0, music: /** @type {any} */ (null), early: 0,
   };
-  /** @type {{ jump: boolean, diveHeld: boolean, beat: boolean, inv5: boolean, inv10: boolean }} */
-  const IN = { jump: false, diveHeld: false, beat: false, inv5: false, inv10: false };
+  /** @type {{ jump: boolean, diveHeld: boolean, inv5: boolean, inv10: boolean }} */
+  const IN = { jump: false, diveHeld: false, inv5: false, inv10: false };
+  let diveWas = false;
 
   function reset() {
     G.reset();
@@ -98,6 +114,7 @@ export function runScene(app) {
     Object.assign(S, { t: 0, y: FLOAT_Y, vy: 0, air: false, jumps: 0, dive: false, squash: 0, roll: 0, shake: 0, iframe: 0, hitFlash: 0,
       inv: 0, invMax: 0, items: { inv5: 'locked', inv10: 'locked' }, combo: 0, pops: [], shards: [], waves: [], state: 'run', endT: 0, colorKick: 0, portalFlash: 0 });
     S.music = runMusic(L.notes);
+    diveWas = false;
   }
 
   const gauge = (/** @type {number} */ d) => { G.run.gauge = clamp(G.run.gauge + d, 0, 100); };
@@ -111,20 +128,19 @@ export function runScene(app) {
 
   // ---- the autopilot (?demo=1, and every seek for a still): jumps, dives and taps as a good player would ---------
   function pilot() {
-    IN.jump = false; IN.beat = false; IN.inv5 = false; IN.inv10 = false; IN.diveHeld = false;
+    IN.jump = false; IN.inv5 = false; IN.inv10 = false; IN.diveHeld = false;
     const d = L.dAt(S.t), v = L.speed(S.t), ox = d + ORB_X;
-    for (const o of L.obs) {
-      if (o.done || o.kind.startsWith('portal')) continue;
-      if (o.X + o.w / 2 < ox - ORB_R * 0.4) continue;                 // already behind the sphere's middle
+    // act on each rune's beat: that is the moment its obstacle wants
+    for (const n of L.notes) {
+      if (n.t > S.t + 0.5) break;
+      if (!n.judged && Math.abs(n.t - S.t) < STEP * 0.6 && n.act === 'jump') IN.jump = true;
+    }
+    for (const o of L.obs) {                          // hold the dive from the beat until the hanger is behind
+      if (o.kind !== 'hanger' || o.done) continue;
       const gap = o.X - o.w / 2 - (ox + ORB_R);
       if (gap > v * 0.5) break;
-      if (o.kind === 'hanger') { if (gap < v * 0.16) IN.diveHeld = true; break; }
-      const lead = v * (o.kind === 'pillarH' ? 0.2 : o.kind === 'spike2' ? 0.17 : 0.13);
-      if (!S.air && gap < lead && gap > -o.w) IN.jump = true;
-      else if (S.air && S.jumps < 2 && S.vy > 60 && gap < lead * 0.8 && gap > -o.w) IN.jump = true;   // a second jump when falling short
-      break;
+      if (gap < v * 0.125 && o.X + o.w / 2 > ox - ORB_R) IN.diveHeld = true;
     }
-    for (const n of L.notes) { if (!n.judged && Math.abs(n.t - S.t) < STEP * 0.6) { IN.beat = true; break; } if (n.t > S.t + 1) break; }
     if (app.param('noitems', false)) return;
     if (S.items.inv10 === 'ready' && S.t > 40) IN.inv10 = true;
     else if (S.items.inv5 === 'ready' && S.t > 24) IN.inv5 = true;
@@ -132,14 +148,13 @@ export function runScene(app) {
 
   function readInput() {
     const i = app.input, p = i.pointer;
-    IN.jump = i.pressed('jump'); IN.diveHeld = i.down('dive'); IN.beat = i.pressed('beat');
+    IN.jump = i.pressed('jump') || i.pressed('beat'); IN.diveHeld = i.down('dive');
     IN.inv5 = i.pressed('inv5'); IN.inv10 = i.pressed('inv10');
     if (p && p.x >= 0) {
       const inItem = (/** @type {number[]} */ r) => p.x >= r[0] - 2 && p.x < r[0] + 24 && p.y >= r[1] - 2 && p.y < r[1] + 24;
       if (p.pressed && inItem(ITEM_RECT.inv5)) IN.inv5 = true;
       else if (p.pressed && inItem(ITEM_RECT.inv10)) IN.inv10 = true;
-      else if (p.x < W / 2) { if (p.pressed && p.y < H * 0.66) IN.jump = true; if (p.down && p.y >= H * 0.66) IN.diveHeld = true; }
-      else if (p.pressed) IN.beat = true;
+      else { if (p.pressed && p.y < H * 0.66) IN.jump = true; if (p.down && p.y >= H * 0.66) IN.diveHeld = true; }   // tap = jump, hold low = dive
     }
   }
 
@@ -163,19 +178,20 @@ export function runScene(app) {
     S.squash = lerp(S.squash, S.dive ? 1 : S.air ? 0.0 : 0, 0.4);
     S.roll += v * dt / ORB_R;
 
-    // beat runes: a tap judges the nearest one, a rune let past is a miss
-    let tapped = !IN.beat;
+    // beat runes: a jump judges the nearest jump rune, the start of a dive the nearest dive rune; one let past is a miss
+    const divePressed = S.dive && !diveWas; diveWas = S.dive;
+    const acts = { jump: IN.jump, dive: divePressed };
     for (const n of L.notes) {
       if (n.judged) { n.age += dt; continue; }
       const e = S.t - n.t - (G.settings.offset || 0) / 1000;
       if (e > WIN.good) { n.judged = 'miss'; G.run.miss++; S.combo = 0; gauge(GAIN.miss); pop('MISS', C.red1, ORB_X, JUDGE_Y + 12); continue; }
-      if (!tapped && Math.abs(e) <= WIN.good) {
-        tapped = true;
+      if (acts[n.act] && Math.abs(e) <= WIN.good) {
+        acts[n.act] = false;
         const q = Math.abs(e) <= WIN.perfect ? 'perfect' : Math.abs(e) <= WIN.great ? 'great' : 'good';
         n.judged = q; G.run[q]++; S.combo++; G.run.maxCombo = Math.max(G.run.maxCombo, S.combo);
         gauge(GAIN[q] * (1 + Math.min(S.combo, 20) * 0.02));
         S.colorKick = q === 'perfect' ? 1 : q === 'great' ? 0.6 : 0.3;
-        S.waves.push({ x: ox, y: S.y, age: 0, color: n.hue > 0.6 ? C.pink : n.hue > 0.3 ? C.purple : C.cyan });
+        S.waves.push({ x: ox, y: S.y, age: 0, color: n.act === 'dive' ? C.white : C.cyan });
         pop(q === 'perfect' ? 'PERFECT' : q === 'great' ? 'GREAT' : 'GOOD', q === 'perfect' ? C.cyan1 : q === 'great' ? C.purple1 : C.smoke4, ORB_X, JUDGE_Y + 12);
         S.early = q === 'perfect' ? 0 : e < 0 ? -1 : 1; S.earlyT = 0.6;
         app.audio.play('pickup', { gain: 0.25, pitch: q === 'perfect' ? 1.5 : 1.2 });
@@ -276,6 +292,9 @@ export function runScene(app) {
       }
       if (S.state === 'clear' && S.endT > 2.6) { S.endT = -99; app.switchTo('mini1', null, { color: 0x000000 }); }
       syncEnv();
+      // the Korean how-to card: shown for the first bars of every run
+      const tip = typeof document !== 'undefined' ? document.getElementById('tip') : null;
+      if (tip) tip.style.opacity = S.state === 'run' && S.t < 6 && !app.param('clean', false) ? '1' : '0';
     },
     time(/** @type {number} */ t) {        // a seek for a still or a clip: the autopilot plays up to t
       reset();
@@ -297,6 +316,18 @@ export function runScene(app) {
         if (x < cam - 60 || x > cam + W + 60) continue;
         if (o.broken) continue;
         drawObstacle(r, o, x, colorLevel(), beat, S.t);
+      }
+      // gates of light on the ground: one for each rune, at the spot the sphere reaches on its beat
+      r.fx.style({ blend: 'add', lit: false, z: 0 });
+      for (const n of L.notes) {
+        if (n.t > S.t + 2.2) break;
+        if (n.judged && (n.judged === 'miss' || n.age > 0.3)) continue;
+        const gx = Math.round(toView(L.dAt(n.t) + ORB_X));
+        if (gx < cam - 10 || gx > cam + W + 10) continue;
+        const col = ACT_COL[n.act], near = clamp(1 - (n.t - S.t) / 1.2, 0.25, 1), a = n.judged ? 1 - n.age / 0.3 : near;
+        r.fx.rect(gx, GROUND_Y - 30, 1, 30, col, 0.55 * a);
+        r.fx.rect(gx - 1, GROUND_Y - 30, 3, 30, col, 0.12 * a);
+        r.fx.tri(gx - 3, GROUND_Y - (n.act === 'dive' ? 36 : 31), gx + 4, GROUND_Y - (n.act === 'dive' ? 36 : 31), gx + 0.5, GROUND_Y - (n.act === 'dive' ? 31 : 36), col, 0.8 * a);
       }
       // a soul trail behind the sphere
       r.fx.style({ blend: 'add', lit: false, z: 0 });
@@ -330,16 +361,16 @@ export function runScene(app) {
       const next = L.notes.find((n) => !n.judged);
       if (next) {
         const left = next.t - S.t;
-        if (left < BEAT * 1.5 && left > -0.1) uiRing(ui, ORB_X, JUDGE_Y, 9 + Math.max(0, left) / BEAT * 22, C.cyan1, clamp(1 - left / (BEAT * 1.5), 0, 1), 0, 1, 1);
+        if (left < BEAT * 1.5 && left > -0.1) uiRing(ui, ORB_X, JUDGE_Y, 9 + Math.max(0, left) / BEAT * 22, ACT_COL[next.act], clamp(1 - left / (BEAT * 1.5), 0, 1), 0, 1, 1);
       }
       for (const n of L.notes) {
         if (n.t > S.t + FALL) break;
-        if (n.judged && n.judged !== 'miss') { if (n.age < 0.25) uiRing(ui, ORB_X, JUDGE_Y, 10 + n.age * 50, n.hue > 0.6 ? C.pink : C.cyan, 1 - n.age / 0.25, 0, 1, 2); continue; }
+        if (n.judged && n.judged !== 'miss') { if (n.age < 0.25) uiRing(ui, ORB_X, JUDGE_Y, 10 + n.age * 50, ACT_COL[n.act], 1 - n.age / 0.25, 0, 1, 2); continue; }
         const k = 1 - (n.t - S.t) / FALL, y = Math.round(lerp(LANE_TOP, JUDGE_Y, k));
-        if (n.judged === 'miss') { if (n.age < 0.3) rune(ui, ORB_X, y, C.red, 1 - n.age / 0.3); continue; }
+        if (n.judged === 'miss') { if (n.age < 0.3) rune(ui, ORB_X, y, C.red, 1 - n.age / 0.3, n.act); continue; }
         if (k < 0) continue;
-        const col = mix(C.smoke3, n.hue > 0.6 ? C.pink : n.hue > 0.3 ? C.purple : C.cyan, clamp(k * 1.3, 0, 1));   // colour change as it falls
-        rune(ui, ORB_X, y, col, 1);
+        const col = mix(C.smoke3, ACT_COL[n.act], clamp(k * 1.3, 0, 1));   // grey at the top, its own colour as it lands
+        rune(ui, ORB_X, y, col, 1, n.act);
       }
       // the count: four marks for the bar, the one now lit; hollow where a rune lands
       for (let k = 0; k < 4; k++) {
@@ -350,7 +381,11 @@ export function runScene(app) {
       }
       // the first runes: show which key to press
       const firstIdx = next ? L.notes.indexOf(next) : 99;
-      if (firstIdx < 4 && next && next.t - S.t < FALL) text(ui, 'F / TAP', ORB_X + 14, JUDGE_Y - 3, Math.floor(app.tick / 10) & 1 ? C.white : C.cyan1, { font: F.tiny });
+      if (next && next.t - S.t < FALL) {
+        const label = next.act === 'jump' ? 'JUMP: UP / SPACE / TAP' : 'DIVE: DOWN / HOLD LOW';
+        if (firstIdx < 6) text(ui, label, ORB_X + 16, JUDGE_Y - 3, Math.floor(app.tick / 10) & 1 ? C.white : ACT_COL[next.act], { font: F.tiny });
+        else text(ui, next.act === 'jump' ? 'JUMP' : 'DIVE', ORB_X + 16, JUDGE_Y - 3, ACT_COL[next.act], { font: F.tiny });
+      }
       if (S.earlyT > 0 && S.early) text(ui, S.early < 0 ? 'EARLY' : 'LATE', ORB_X, JUDGE_Y + 30, S.early < 0 ? C.cyan2 : C.gold, { font: F.tiny, align: 'center' });
       // top left: shields and the resonance gauge
       text(ui, 'SHIELD', 10, 9, C.smoke4, { font: F.tiny });
@@ -370,9 +405,10 @@ export function runScene(app) {
       ui.rect(140 + Math.round(200 * prog) - 1, H - 9, 3, 5, C.cyan1, 1);
       text(ui, 'STAGE 1', 100, H - 10, C.smoke3, { font: F.tiny });
       for (const p of S.pops) drawPop(ui, p);
-      if (S.t < 2.5 && S.state === 'run') {
+      if (S.t < 3.6 && S.state === 'run') {
         const a = clamp(2.5 - S.t, 0, 1);
-        text(ui, 'SPACE JUMP x2   DOWN DIVE   F BEAT', W / 2, 150, C.smoke4, { font: F.ui, align: 'center' });
+        text(ui, 'ACT WHEN THE RUNE HITS THE RING', W / 2, 140, C.white, { font: F.ui, align: 'center', shadow: C.ink });
+        text(ui, 'CYAN UP = JUMP (UP / SPACE)    WHITE DOWN = DIVE (DOWN)', W / 2, 152, C.cyan1, { font: F.tiny, align: 'center', shadow: C.ink });
         void a;
       }
       if (S.portalFlash > 0) veil(ui, S.portalFlash * 0.25, C.cyan1);
@@ -404,12 +440,15 @@ export function runScene(app) {
   return scene;
 }
 
-/** a beat rune: a small diamond with a hollow eye @param {any} ui @param {number} x @param {number} y @param {number} c @param {number} a */
-function rune(ui, x, y, c, a) {
-  const rows = [1, 3, 5, 7, 9, 7, 5, 3, 1];
-  rows.forEach((w, k) => ui.rect(x - (w >> 1), y - 4 + k, w, 1, c, a));
-  ui.rect(x - 1, y - 1, 3, 3, C.obs0, a);
-  ui.rect(x, y, 1, 1, c, a);
+/** a beat rune: a diamond with the key's arrow in it (up = jump, down = dive)
+ * @param {any} ui @param {number} x @param {number} y @param {number} c @param {number} a @param {'jump' | 'dive'} act */
+function rune(ui, x, y, c, a, act) {
+  const rows = [1, 3, 5, 7, 9, 11, 9, 7, 5, 3, 1];
+  rows.forEach((w, k) => ui.rect(x - (w >> 1), y - 5 + k, w, 1, c, a));
+  // the arrow, dark in the bright diamond
+  const ar = act === 'dive' ? [[0, 1], [-1, 0], [-2, -1]] : [[0, -1], [-1, 0], [-2, 1]];
+  for (const [dy, half, k] of ar.map(([yy, h], i) => [yy, -h, i])) ui.rect(x - half, y + dy, half * 2 + 1, 1, C.obs0, a);
+  ui.rect(x, y + (act === 'dive' ? -3 : 2), 1, 2, C.obs0, a);
 }
 
 /** @param {any} r @param {Ob} o @param {number} x view-world x of its centre @param {number} lv @param {number} beat @param {number} t */
